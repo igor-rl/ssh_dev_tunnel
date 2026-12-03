@@ -60,13 +60,17 @@ tunnel --port 2223         # porta local customizada (funciona com qualquer recu
 
 **2. Conexão:** Selecione uma conexão salva, ou configure Jump Host + Servidor de Destino (IP Interno) na primeira vez. Pela opção **✎ Editar Conexão** dá pra alterar nome, Jump Host, `user@IP` do servidor, path remoto e forçar a escolha de outra chave `.pem` — sem precisar remover e recriar.
 
+Em qualquer etapa antes da autenticação (Recurso → Conexões → Jump Host → Servidor) dá pra voltar para a anterior com **←**, **V** ou **Backspace**. Nos cadastros de novo Jump Host/Servidor, deixar o campo vazio e dar ENTER também volta.
+
 **3. Senha Única:** Insira a senha uma vez; ela é salva com segurança (Keychain do sistema, ou arquivo criptografado como fallback) e reaproveitada nas próximas conexões — sincroniza a chave `.pem` e abre o túnel automaticamente.
 
 **4a. Modo IDE:** o Cursor ou VS Code abre sozinho, já conectado ao servidor via SSH FS. Se os dois estiverem instalados e nenhuma flag (`--cursor`/`--vscode`) for passada, o app pergunta qual usar.
 
 **4b. Modo IA:** abre o Claude Code ou Gemini CLI numa sessão configurada para leitura remota (via SSH, sem mount) — a IA investiga, explica bugs e sugere código; você aplica as mudanças manualmente no editor. Também dá pra rodar `tunnel-explore` em outro terminal para reaproveitar uma conexão que já esteja aberta em modo IDE.
 
-**4c. Modo Terminal:** abre um shell SSH interativo direto no servidor, pra você rodar comandos você mesmo. Ao sair (`exit` ou Ctrl+D), o túnel fecha automaticamente.
+**4c. Modo Terminal:** abre um shell SSH interativo direto no servidor, pra você rodar comandos você mesmo, já dentro do Path Remoto da conexão. Ao sair (`exit` ou Ctrl+D), o túnel fecha automaticamente.
+
+**GitHub no Terminal:** cadastre usuário e token uma vez em **GitHub (usuário e token)**, na página inicial (o mesmo menu serve para editar ou remover). Ficam guardados só na sua máquina. Quando o `git pull`/`push` no servidor pedir `Username` ou `Password` do `github.com`, aperte **Ctrl+G** para colar. Nada é gravado no servidor.
 
 ---
 

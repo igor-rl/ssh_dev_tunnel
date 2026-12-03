@@ -11,9 +11,10 @@ FIXES:
 """
 import json, os, shutil, subprocess, time
 from src.config import WS_ROOT, CONFIG_FILE, normalize_root, save_config
-from src.ui import C, DIV, draw_header, interactive_menu, safe_input, ask_yes_no, abort
+from src.ui import C, DIV, BACK, draw_header, interactive_menu, safe_input, ask_yes_no, abort
 from src.vault import get_secret, save_secret, delete_secret, vault_key_for_jump
 from src.explore import EXPLORE_ROOT
+from src.github import github_screen, GITHUB_OPTION
 
 
 # ─── Geração do arquivo .code-workspace ──────────────────────────
@@ -132,7 +133,7 @@ def show_editor_instructions(display_path: str, breadcrumb: str,
 
 # ─── CRUD de Workspaces Salvos ───────────────────────────────────
 def load_workspaces(config: dict) -> list[dict]:
-    return config.get("saved_workspaces", [])
+    return sorted(config.get("saved_workspaces", []), key=lambda w: w.get("alias", "").lower())
 
 
 def save_workspace_entry(config: dict, entry: dict) -> None:
@@ -306,7 +307,8 @@ def edit_connection_screen(config: dict, ws: dict, draw_header_fn) -> None:
         ]
         idx = interactive_menu(opts, f"Editar conexão — {old_alias}", "Início",
                                footer_hint="ENTER  editar campo",
-                               draw_header_fn=draw_header_fn, initial=idx)
+                               draw_header_fn=draw_header_fn, initial=idx,
+                               allow_back=True)
 
         if idx == 0:
             draft["alias"] = _ask("Nome", draft["alias"])
@@ -334,58 +336,73 @@ def edit_connection_screen(config: dict, ws: dict, draw_header_fn) -> None:
             return
 
 
-def workspace_crud_screen(config: dict, draw_header_fn) -> dict | None:
+def workspace_crud_screen(config: dict, draw_header_fn,
+                          allow_back: bool = False) -> dict | int | None:
     """
     Tela inicial: lista conexões salvas (jump host + servidor), reutilizadas
     por qualquer um dos recursos (IDE/IA/Terminal).
-    Retorna a conexão escolhida (dict) ou None para fluxo de nova conexão.
+    Retorna a conexão escolhida (dict), None para fluxo de nova conexão,
+    ou BACK se o usuário pediu para voltar (só quando allow_back).
     """
     ws_list = load_workspaces(config)
+    # Sem "voltar", esta é a página inicial (recurso veio por flag).
+    github_opts = [] if allow_back else [GITHUB_OPTION]
 
     while True:
         draw_header_fn("Conexões Salvas")
 
         if not ws_list:
             print(f"\n  {C.DIM}Nenhuma conexão salva ainda.{C.RESET}\n")
-            opts = ["+ Nova Conexão (configurar manualmente)", "Sair"]
+            opts = ["+ Nova Conexão (configurar manualmente)", *github_opts, "Sair"]
             idx  = interactive_menu(opts, "Conexões", "Início",
-                                    draw_header_fn=draw_header_fn)
+                                    draw_header_fn=draw_header_fn,
+                                    allow_back=allow_back)
+            if idx == BACK:
+                return BACK
             if idx == 0:
                 return None
+            if opts[idx] == GITHUB_OPTION:
+                github_screen(draw_header_fn)
+                continue
             abort()
 
+        width  = max(len(w["alias"]) for w in ws_list)
         labels = [
-            f"{w['alias'].ljust(16)}  │  {w.get('route', '')}"
+            f"{w['alias'].ljust(width)}  │  {w.get('route', '')}"
             for w in ws_list
         ]
-        labels += ["+ Nova Conexão", "✎  Editar Conexão", "⊘  Remover Conexão", "Sair"]
+        labels += ["+ Nova Conexão", "✎  Editar Conexão", "⊘  Remover Conexão",
+                   *github_opts, "Sair"]
 
         idx = interactive_menu(
             labels,
             "Selecione uma Conexão",
             "Início",
-            footer_hint="ENTER  conectar    Q  sair",
+            footer_hint="ENTER  conectar",
             draw_header_fn=draw_header_fn,
+            allow_back=allow_back,
         )
 
         n = len(ws_list)
 
-        if idx < n:
+        if idx == BACK:
+            return BACK
+        elif idx < n:
             return ws_list[idx]
         elif idx == n:
             return None
         elif idx == n + 1:
             ed_labels = [w["alias"] for w in ws_list] + ["← Cancelar"]
             ed_idx    = interactive_menu(ed_labels, "Editar — qual conexão?", "Início",
-                                         draw_header_fn=draw_header_fn)
-            if ed_idx < len(ws_list):
+                                         draw_header_fn=draw_header_fn, allow_back=True)
+            if 0 <= ed_idx < len(ws_list):
                 edit_connection_screen(config, ws_list[ed_idx], draw_header_fn)
                 ws_list = load_workspaces(config)
         elif idx == n + 2:
             rm_labels = [w["alias"] for w in ws_list] + ["← Cancelar"]
             rm_idx    = interactive_menu(rm_labels, "Remover — qual conexão?", "Início",
-                                         draw_header_fn=draw_header_fn)
-            if rm_idx < len(ws_list):
+                                         draw_header_fn=draw_header_fn, allow_back=True)
+            if 0 <= rm_idx < len(ws_list):
                 chosen_alias = ws_list[rm_idx]["alias"]
                 delete_workspace_entry(config, chosen_alias)
                 config["saved_workspaces"] = [
@@ -395,5 +412,7 @@ def workspace_crud_screen(config: dict, draw_header_fn) -> dict | None:
                 ws_list = load_workspaces(config)
                 print(f"\n  {C.SUCCESS}✔  Conexão '{chosen_alias}' removida.{C.RESET}")
                 time.sleep(0.8)
+        elif labels[idx] == GITHUB_OPTION:
+            github_screen(draw_header_fn)
         else:
             abort()

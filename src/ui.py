@@ -193,9 +193,14 @@ def ask_yes_no(question: str, default_no: bool = True) -> bool:
 
 
 # ─── Menu interativo ─────────────────────────────────────────────
+BACK = -1  # retorno de interactive_menu quando o usuário pede para voltar
+
+
 def interactive_menu(options: list[str], title: str,
                      breadcrumb: str = "", footer_hint: str | None = None,
-                     draw_header_fn=None, initial: int = 0) -> int:
+                     draw_header_fn=None, initial: int = 0,
+                     allow_back: bool = False) -> int:
+    """Retorna o índice escolhido (ENTER / →), ou BACK (← / V / Backspace) se allow_back."""
     idx = initial if 0 <= initial < len(options) else 0
     while True:
         if draw_header_fn:
@@ -209,13 +214,18 @@ def interactive_menu(options: list[str], title: str,
         print(f"\n{DIV()}")
         if footer_hint:
             print(f"  {C.DIM}{footer_hint}{C.RESET}")
-        print(f"  {C.DIM}↑ ↓  navegar    ENTER  selecionar    Q  sair{C.RESET}")
+        back_hint = "    ← V  voltar" if allow_back else ""
+        print(f"  {C.DIM}↑ ↓  navegar    ENTER →  selecionar{back_hint}    Q  sair{C.RESET}")
         ch = getch()
         if ch == '\x1b':
             getch(); arrow = getch()
             if arrow == 'A':   idx = (idx - 1) % len(options)
             elif arrow == 'B': idx = (idx + 1) % len(options)
+            elif arrow == 'C': return idx
+            elif arrow == 'D' and allow_back: return BACK
         elif ch in ('\r', '\n'):
             return idx
+        elif allow_back and (ch.lower() == 'v' or ch in ('\x7f', '\x08')):
+            return BACK
         elif ch.lower() == 'q':
             abort()

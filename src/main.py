@@ -5,9 +5,10 @@ main.py — Ponto de entrada. Orquestra os módulos; sem lógica de negócio aqu
 import argparse, json, shutil, subprocess, sys, time, urllib.request
 
 from src.config import __version__, __company__, __author__, load_config, save_config, normalize_root
-from src.ui     import C, DIV, draw_header as _draw_header, interactive_menu, safe_input, ask_yes_no, abort
+from src.ui     import C, DIV, BACK, draw_header as _draw_header, interactive_menu, safe_input, ask_yes_no, abort
 from src.tunnel import find_available_port
 from src.workspace import workspace_crud_screen
+from src.github import github_screen, GITHUB_OPTION
 from src.session import reconnect_saved_workspace, run_session
 
 REPO = "igor-rl/ssh_dev_tunnel"
@@ -122,71 +123,119 @@ def menu_fn(options: list[str], title: str, breadcrumb: str = "") -> int:
     return interactive_menu(options, title, breadcrumb, draw_header_fn=header)
 
 
-# ─── Main ───────────────────────────────────────────────────────
-def main() -> None:
-    check_for_update()
-    config = load_config()
+# ─── Etapas do fluxo manual (cada uma retorna BACK para voltar) ──
+def _step_jump(config: dict) -> dict | int:
+    while True:
+        j_opts = [f"{j['user']}@{j['host']}" for j in config["jump_hosts"]] + ["+ Novo Jump Host"]
+        idx    = interactive_menu(j_opts, "1. Origem — Jump Host", draw_header_fn=header,
+                                  allow_back=True)
+        if idx == BACK:
+            return BACK
+        if idx < len(j_opts) - 1:
+            return config["jump_hosts"][idx]
 
-    # ── Recurso: IDE / IA / Terminal (via flag, ou perguntado aqui) ──
-    resource = RESOURCE
-    if resource is None:
-        resource_options = [
-            "IDE       │  Cursor / VS Code",
-            "IA        │  Claude Code / Gemini (somente leitura)",
-            "Terminal  │  shell SSH direto",
-        ]
-        r_idx = interactive_menu(resource_options, "Qual recurso você quer usar?",
-                                 draw_header_fn=header)
-        resource = ["ide", "ia", "terminal"][r_idx]
-
-    # ── Tela Inicial: Conexões Salvas ─────────────────────────────
-    saved_ws = workspace_crud_screen(config, draw_header_fn=header)
-
-    if saved_ws:
-        reconnect_saved_workspace(saved_ws, config, TUNNEL_PORT, header, menu_fn,
-                                   resource=resource, editor_pref=EDITOR_PREF, ia_pref=IA_PREF)
-        return
-
-    # ── Fluxo manual: novo workspace ─────────────────────────────
-
-    # 1. Seleção de Jump Host
-    j_opts = [f"{j['user']}@{j['host']}" for j in config["jump_hosts"]] + ["+ Novo Jump Host"]
-    idx    = interactive_menu(j_opts, "1. Origem — Jump Host", draw_header_fn=header)
-
-    if idx == len(j_opts) - 1:
         header("Novo Jump Host")
+        print(f"\n  {C.DIM}Deixe vazio e ENTER para voltar.{C.RESET}")
         entry = safe_input(f"\n  {C.LABEL}User@Host:{C.RESET}  ").strip()
+        if not entry:
+            continue
         if "@" not in entry:
-            print(f"\n  {C.ERROR}Formato inválido. Use user@host{C.RESET}\n")
-            sys.exit(1)
+            print(f"\n  {C.ERROR}Formato inválido. Use user@host{C.RESET}")
+            time.sleep(1.2)
+            continue
         u, h = entry.split("@", 1)
         jump = {"host": h, "user": u}
         config["jump_hosts"].append(jump)
         save_config(config)
-    else:
-        jump = config["jump_hosts"][idx]
+        return jump
 
-    # 2. Seleção de Servidor
-    svs    = sorted(config["servers"], key=lambda x: x["alias"].lower())
-    s_opts = [f"{s['alias'].ljust(14)}  │  {s['user']}@{s['host']}" for s in svs] + ["+ Novo Servidor"]
+
+def _step_server(config: dict, jump: dict) -> dict | int:
     breadcrumb = f"{jump['user']}@{jump['host']}"
-    idx    = interactive_menu(s_opts, "2. Destino — Servidor Interno", breadcrumb,
-                              draw_header_fn=header)
+    while True:
+        svs    = sorted(config["servers"], key=lambda x: x["alias"].lower())
+        s_opts = [f"{s['alias'].ljust(14)}  │  {s['user']}@{s['host']}" for s in svs] + ["+ Novo Servidor"]
+        idx    = interactive_menu(s_opts, "2. Destino — Servidor Interno", breadcrumb,
+                                  draw_header_fn=header, allow_back=True)
+        if idx == BACK:
+            return BACK
+        if idx < len(s_opts) - 1:
+            return svs[idx]
 
-    if idx == len(s_opts) - 1:
         header("Novo Servidor")
+        print(f"\n  {C.DIM}Deixe o alias vazio e ENTER para voltar.{C.RESET}")
         alias = safe_input(f"\n  {C.LABEL}Alias:{C.RESET}  ").strip()
+        if not alias:
+            continue
         raw   = safe_input(f"  {C.LABEL}User@IP:{C.RESET}  ").strip()
         if "@" not in raw:
-            print(f"\n  {C.ERROR}Formato inválido. Use user@ip{C.RESET}\n")
-            sys.exit(1)
+            print(f"\n  {C.ERROR}Formato inválido. Use user@ip{C.RESET}")
+            time.sleep(1.2)
+            continue
         u, h  = raw.split("@", 1)
         path  = safe_input(f"  {C.LABEL}Path Remoto:{C.RESET}  ").strip()
         server = {"alias": alias, "host": h, "user": u, "root": normalize_root(path)}
         config["servers"].append(server)
         save_config(config)
-    else:
-        server = svs[idx]
+        return server
+
+
+# ─── Main ───────────────────────────────────────────────────────
+def main() -> None:
+    check_for_update()
+    config = load_config()
+
+    # Etapas: recurso → conexões salvas → jump host → servidor.
+    # BACK em qualquer etapa volta para a anterior; a sessão (auth/PEM/túnel)
+    # só começa quando todas estão resolvidas.
+    ask_resource = RESOURCE is None
+    resource     = RESOURCE
+    jump = server = None
+    step = "resource" if ask_resource else "connections"
+
+    while True:
+        if step == "resource":
+            # ── Recurso: IDE / IA / Terminal (via flag, ou perguntado aqui) ──
+            resource_options = [
+                "IDE       │  Cursor / VS Code",
+                "IA        │  Claude Code / Gemini (somente leitura)",
+                "Terminal  │  shell SSH direto",
+                GITHUB_OPTION,
+            ]
+            initial = ["ide", "ia", "terminal"].index(resource) if resource else 0
+            r_idx = interactive_menu(resource_options, "Qual recurso você quer usar?",
+                                     draw_header_fn=header, initial=initial)
+            if r_idx == 3:
+                github_screen(header)
+                continue
+            resource = ["ide", "ia", "terminal"][r_idx]
+            step = "connections"
+
+        elif step == "connections":
+            # ── Tela Inicial: Conexões Salvas ─────────────────────────
+            saved_ws = workspace_crud_screen(config, draw_header_fn=header,
+                                             allow_back=ask_resource)
+            if saved_ws == BACK:
+                step = "resource"
+            elif saved_ws:
+                reconnect_saved_workspace(saved_ws, config, TUNNEL_PORT, header, menu_fn,
+                                           resource=resource, editor_pref=EDITOR_PREF, ia_pref=IA_PREF)
+                return
+            else:
+                step = "jump"
+
+        elif step == "jump":
+            # ── Fluxo manual: 1. Jump Host ────────────────────────────
+            jump = _step_jump(config)
+            step = "connections" if jump == BACK else "server"
+
+        elif step == "server":
+            # ── Fluxo manual: 2. Servidor ─────────────────────────────
+            server = _step_server(config, jump)
+            if server == BACK:
+                step = "jump"
+            else:
+                break
 
     # 3. Sessão completa
     run_session(jump, server, config, TUNNEL_PORT, header, menu_fn,

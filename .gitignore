@@ -16,3 +16,5 @@ __pycache__/
 dist/
 build/
 DEV-COMMANDS.md
+# Manual de infra local (contém dados sensíveis)
+docs/infra/
