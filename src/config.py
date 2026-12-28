@@ -6,7 +6,7 @@ import json, os
 # ─── Metadados ──────────────────────────────────────────────────
 __author__  = "Igor Lage"
 __company__ = "IRL"
-__version__ = "4.0.4"
+__version__ = "4.0.5"
 
 # ─── Estrutura de Diretórios ─────────────────────────────────────
 BASE_DIR       = os.path.expanduser("~/.dev_tunnel")

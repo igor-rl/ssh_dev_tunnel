@@ -88,7 +88,9 @@ def _run_with_paste(cmd: list[str]) -> None:
                     if paste is not None:
                         data = paste
                         if paste:
-                            tail = b""  # um Ctrl+G por prompt
+                            # Um Ctrl+G por prompt. Não apaga o histórico: o git
+                            # antigo precisa do "Username:" acima do "Password:".
+                            tail += b"\0"
                 pending += data
     finally:
         termios.tcsetattr(stdin, termios.TCSADRAIN, old_tty)

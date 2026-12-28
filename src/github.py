@@ -20,16 +20,26 @@ _PASS_PROMPT = re.compile(
     rb"^Password for 'https://(?:[^'/\\?#\s]*@)?github\.com(?:/[^']*)?': ?$")
 
 
+# Git antigo (1.7) pergunta só "Username: " e "Password: ", sem citar o host.
+# A senha só é reconhecida logo abaixo desse "Username:", para um "Password:"
+# solto (sudo, mysql...) não receber o token.
+_OLD_USER_PROMPT = re.compile(rb"^Username: $")
+_OLD_USER_LINE   = re.compile(rb"^Username: ")
+
+
 def load_credentials() -> tuple[str, str]:
     return get_secret(USER_KEY) or "", get_secret(TOKEN_KEY) or ""
 
 
 def prompt_kind(output_tail: bytes) -> str | None:
     """Retorna 'user', 'token' ou None conforme o que o git está pedindo agora."""
-    line = re.split(rb"[\r\n]", output_tail)[-1]
-    if _USER_PROMPT.match(line):
+    lines = re.split(rb"[\r\n]+", output_tail)
+    line  = lines[-1]
+    if _USER_PROMPT.match(line) or _OLD_USER_PROMPT.match(line):
         return "user"
     if _PASS_PROMPT.match(line):
+        return "token"
+    if line == b"Password: " and len(lines) > 1 and _OLD_USER_LINE.match(lines[-2]):
         return "token"
     return None
 

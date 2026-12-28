@@ -70,7 +70,7 @@ Em qualquer etapa antes da autenticação (Recurso → Conexões → Jump Host �
 
 **4c. Modo Terminal:** abre um shell SSH interativo direto no servidor, pra você rodar comandos você mesmo, já dentro do Path Remoto da conexão. Ao sair (`exit` ou Ctrl+D), o túnel fecha automaticamente.
 
-**GitHub no Terminal:** cadastre usuário e token uma vez em **GitHub (usuário e token)**, na página inicial (o mesmo menu serve para editar ou remover). Ficam guardados só na sua máquina. Quando o `git pull`/`push` no servidor pedir `Username` ou `Password` do `github.com`, aperte **Ctrl+G** para colar. Nada é gravado no servidor.
+**GitHub no Terminal:** cadastre usuário e token uma vez em **GitHub (usuário e token)**, na página inicial (o mesmo menu serve para editar ou remover). Ficam guardados só na sua máquina. Quando o `git pull`/`push` no servidor pedir `Username` ou `Password`, aperte **Ctrl+G** para colar. Nada é gravado no servidor.
 
 ---
 
